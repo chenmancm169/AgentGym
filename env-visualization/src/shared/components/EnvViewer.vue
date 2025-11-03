@@ -158,7 +158,7 @@
     </div>
 
     <!-- Environment Viewer Component -->
-    <div v-if="environmentId && !loading" class="viewer-container">
+    <div v-if="environmentId" class="viewer-container">
       <div v-if="props.environmentType === 'textcraft'" class="env-specific-viewer">
         <TextCraftViewer 
           ref="textcraftViewerRef"
@@ -750,6 +750,7 @@ export default {
       performAutoAction();
       
       autoRunTimer.value = setInterval(async () => {
+        console.log(`⏰ setInterval triggered - next auto action (delay: ${autoRunDelay.value}ms)`)
         await performAutoAction()
       }, autoRunDelay.value)
     }

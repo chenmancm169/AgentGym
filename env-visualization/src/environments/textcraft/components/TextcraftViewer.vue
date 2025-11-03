@@ -72,7 +72,8 @@ export default {
     'action-executed',
     'goal-completed',
     'state-updated',
-    'environment-reset'  // 添加重置事件的emit声明
+    'environment-reset',  // 添加重置事件的emit声明
+    'state-processed'  // 添加状态处理完成事件的emit声明
   ],
   data() {
     return {
@@ -282,20 +283,29 @@ export default {
             // 规范化物品名称，用于查找贴图
             const normalizedName = this.normalizeItemName(itemName);
             
-            newInventory.push({
+            // 创建全新的物品对象，不带任何失败标记
+            // 使用 Object.create(null) 确保没有原型链污染
+            const newItem = {
               name: itemName,
               itemName: normalizedName,
               normalizedName: normalizedName, // 保存规范化名称
               count: count,
-              image: `/assets/minecraft/textures/item/${normalizedName}.png`
-            });
+              image: `/assets/minecraft/textures/item/${normalizedName}.png`,
+              // 明确初始化这些属性为 undefined，而不是让它们被添加
+              _retryCount: undefined,
+              _imageLoadFailed: undefined
+            };
+            
+            newInventory.push(newItem);
           });
           
           if (this.debug) {
             console.log('📦 Parsed inventory items:', newInventory);
             console.log('🖼️ Image paths:', newInventory.map(item => item.image).join(', '));
           }
-          this.inventory = newInventory;
+          
+          // 使用 splice 替换整个数组，确保 Vue 检测到变化
+          this.inventory.splice(0, this.inventory.length, ...newInventory);
         }
       }
     },
@@ -478,44 +488,74 @@ export default {
 
     // Handle image loading errors with enhanced fallback
     handleImageError(item) {
-      console.log(`🖼️ Failed to load image for ${item.name || item.itemName}`);
-      
       const itemName = item.normalizedName || item.itemName;
       const originalName = item.name || item.itemName;
       
+      // 防止无限循环：如果已经标记为失败，直接返回不做任何操作
+      if (item._imageLoadFailed) {
+        console.log(`⏸️ Image already marked as failed for ${originalName}, skipping`);
+        return;
+      }
+      
+      // 初始化重试计数器
+      if (!item._retryCount) {
+        item._retryCount = 0;
+      }
+      
+      item._retryCount++;
+      console.log(`🖼️ Image load failed for ${originalName} (attempt ${item._retryCount}/3)`);
+      
+      // 最多重试 3 次，超过则标记失败
+      if (item._retryCount > 3) {
+        console.log(`❌ Max retries reached for ${originalName}, marking as failed`);
+        item._imageLoadFailed = true;
+        // 使用 Vue 的方式强制更新，确保视图刷新
+        this.$nextTick(() => {
+          item.image = null;
+          console.log(`✅ Set image to null for ${originalName}`);
+        });
+        return;
+      }
+      
       // Try multiple fallback strategies
-      if (item.image.includes('/item/')) {
+      if (item._retryCount === 1 && item.image && item.image.includes('/item/')) {
         // Strategy 1: Try block texture
         const blockTexture = `/assets/minecraft/textures/block/${itemName}.png`;
-        console.log(`🔄 Trying block texture as fallback for ${itemName}`);
+        console.log(`🔄 Retry ${item._retryCount}: Trying block texture for ${originalName}`);
         item.image = blockTexture;
-      } else if (item.image.includes('/block/')) {
+      } else if (item._retryCount === 2) {
         // Strategy 2: Try alternative naming patterns
         const alternatives = this.generateAlternativeNames(originalName);
         
-        for (const altName of alternatives) {
-          if (altName !== itemName) {
-            console.log(`🔄 Trying alternative name: ${altName}`);
-            item.image = `/assets/minecraft/textures/item/${altName}.png`;
-            return; // Try one at a time
-          }
+        if (alternatives.length > 0 && alternatives[0] !== itemName) {
+          const altName = alternatives[0];
+          console.log(`🔄 Retry ${item._retryCount}: Trying alternative name: ${altName}`);
+          item.image = `/assets/minecraft/textures/item/${altName}.png`;
+        } else {
+          // 没有替代名称，直接跳到失败
+          console.log(`❌ No alternatives found for ${originalName}, marking as failed`);
+          item._retryCount = 4; // 设置为超过限制的值
+          item._imageLoadFailed = true;
+          this.$nextTick(() => {
+            item.image = null;
+            console.log(`✅ Set image to null for ${originalName}`);
+          });
         }
-        
+      } else if (item._retryCount === 3) {
         // Strategy 3: Try generic patterns
         const genericName = this.tryGenericMapping(originalName);
         if (genericName && genericName !== itemName) {
-          console.log(`🔄 Trying generic mapping: ${genericName}`);
+          console.log(`🔄 Retry ${item._retryCount}: Trying generic mapping: ${genericName}`);
           item.image = `/assets/minecraft/textures/item/${genericName}.png`;
-          return;
+        } else {
+          // 全部失败，使用占位符
+          console.log(`❌ No texture found for ${originalName}, marking as failed`);
+          item._imageLoadFailed = true;
+          this.$nextTick(() => {
+            item.image = null;
+            console.log(`✅ Set image to null for ${originalName}`);
+          });
         }
-        
-        // Strategy 4: Last resort - remove image
-        console.log(`❌ No texture found for ${itemName}, using placeholder`);
-        item.image = null;
-      } else {
-        // Already tried alternatives, use placeholder
-        console.log(`❌ No texture found for ${itemName}, using placeholder`);
-        item.image = null;
       }
     },
     

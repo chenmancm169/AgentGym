@@ -190,9 +190,11 @@ export default {
         }
         console.log('✅ ActionInput: Content converted:', processedContent.substring(0, 50) + '...');
       }
-      if (processedContent.length > 600 && type === 'response') {
-            console.warn('⚠️ ActionInput: observation too long, truncating');
-            processedContent = processedContent.substring(0, 600) + '...';
+      // 增加截断阈值并添加更友好的截断提示
+      const MAX_CONTENT_LENGTH = 2000; // 增加到2000字符
+      if (processedContent.length > MAX_CONTENT_LENGTH && type === 'response') {
+            console.log(`ℹ️ ActionInput: observation is ${processedContent.length} chars, truncating to ${MAX_CONTENT_LENGTH}`);
+            processedContent = processedContent.substring(0, MAX_CONTENT_LENGTH) + '\n\n... [Content truncated for display. Full observation is available in the environment state]';
       }
           
       // 检查是否与最近的消息重复，如果重复且不强制添加，则跳过

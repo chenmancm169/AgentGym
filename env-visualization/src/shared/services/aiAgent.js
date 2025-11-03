@@ -1,31 +1,53 @@
 /**
- * AI Agent Service 
- * 
- * 
+ * AI Agent Service
+ *
+ *
  */
 
 class AIAgentService {
   constructor() {
-    this.baseUrl = ''
-    this.apiKey = ''
-    this.model = ""
+    // 使用相对路径，让 Vite 代理处理
+    this.baseUrl = import.meta.env.VITE_AI_BASE_URL || ''
+    // 从环境变量读取 API Key
+    this.apiKey = import.meta.env.VITE_AI_API_KEY || ''
+
+    // 调试日志 - 确认配置是否加载
+    console.log('🔧 AI Service Constructor:', {
+      hasBaseUrl: !!this.baseUrl,
+      baseUrl: this.baseUrl || '(using relative path)',
+      hasApiKey: !!this.apiKey,
+      apiKeyPrefix: this.apiKey ? this.apiKey.substring(0, 12) + '...' : '❌ NOT SET',
+      envVars: {
+        VITE_AI_BASE_URL: import.meta.env.VITE_AI_BASE_URL,
+        VITE_AI_API_KEY: import.meta.env.VITE_AI_API_KEY ? '✅ Set' : '❌ Not Set',
+      },
+    })
+
+    // 如果没有配置环境变量，显示错误
+    if (!this.apiKey) {
+      console.error('❌ AI API Key not configured! Set VITE_AI_API_KEY in .env file')
+      console.error('💡 Create a .env file in env-visualization/ with:')
+      console.error('   VITE_AI_API_KEY=your-api-key-here')
+    }
+
+    this.model = 'gpt-4'
     this.availableModels = []
     this.initialized = false
     this.isAvailable = false
-    
+
     // Conversation management per environment
     this.conversations = new Map()
     this.environmentStates = new Map()
-    this.environmentTypes = new Map()  
-    
+    this.environmentTypes = new Map()
+
     // Connection retry configuration
     this.maxRetries = 3
     this.retryDelay = 1000
     this.lastAvailabilityCheck = 0
     this.availabilityCheckInterval = 30000 // 30 seconds
-    
+
     // 防重复调用机制
-    this.activeGenerations = new Map() 
+    this.activeGenerations = new Map()
   }
 
   /**
@@ -33,17 +55,17 @@ class AIAgentService {
    */
   async initialize() {
     if (this.initialized) return true
-    
+
     // Check if we recently failed
     const now = Date.now()
     if (now - this.lastAvailabilityCheck < this.availabilityCheckInterval && !this.isAvailable) {
       console.log('🔄 Skipping AI initialization - recent failure detected')
       return false
     }
-    
+
     try {
       console.log('🔧 Initializing AI service...')
-      
+
       // First check availability
       this.isAvailable = await this.checkAvailability()
       if (!this.isAvailable) {
@@ -51,12 +73,13 @@ class AIAgentService {
         this.lastAvailabilityCheck = now
         return false
       }
-      
+
       // const models = await this.getModels()
       // this.availableModels = models
-      const models = [{id: "qwen-flash-2025-07-28"}]
+      // 使用 gpt-4 因为 qwen-flash-2025-07-28 目前不可用
+      const models = [{ id: 'gpt-4' }, { id: 'gpt-4o' }, { id: 'gpt-3.5-turbo' }]
       this.availableModels = models
-      
+
       if (models.length > 0) {
         this.model = models[0].id
         console.log(`✅ AI Service initialized with model: ${this.model}`)
@@ -87,76 +110,73 @@ class AIAgentService {
       console.warn(`⚠️ No valid environment type provided, using provided type: ${envType}`)
       envType = envType || 'textcraft'
     }
-    
-    
+
     if (this.conversations.has(environmentId)) {
-      console.log(`⚠️ Detected existing conversation for environment ${environmentId}, clearing it first`)
+      console.log(
+        `⚠️ Detected existing conversation for environment ${environmentId}, clearing it first`,
+      )
       this.clearConversation(environmentId)
     }
-    
+
     // Log the environment type being used
     console.log(`🌟 Initializing AI conversation for environment type: ${envType}`)
-    
+
     const conversation = [
       {
-        from: "system",
+        from: 'system',
         loss: null,
-        value: this.getSystemPrompt(envType)
-      }
+        value: this.getSystemPrompt(envType),
+      },
     ]
-    
-   
+
     if (initialObservation && initialObservation.trim()) {
-    
-      const cleanedObservation = this.removePossibleDuplicateContent(initialObservation);
-      
+      const cleanedObservation = this.removePossibleDuplicateContent(initialObservation)
+
       conversation.push({
-        from: "human", 
+        from: 'human',
         loss: null,
-        value: cleanedObservation
+        value: cleanedObservation,
       })
     }
-    
+
     const envState = {
       reward: 0.0,
       done: false,
       rounds: 0,
       maxRounds: maxRounds,
       maxLength: 4096,
-      fallbackMode: false
+      fallbackMode: false,
     }
-    
+
     this.conversations.set(environmentId, conversation)
     this.environmentStates.set(environmentId, envState)
-    this.environmentTypes.set(environmentId, envType) 
-    
+    this.environmentTypes.set(environmentId, envType)
+
     console.log(`🎯 Initialized conversation for environment ${environmentId} (${envType})`)
     return { conversation, envState }
   }
-  
+
   /**
    * Remove possible duplicate content from the text
    */
   removePossibleDuplicateContent(text) {
-    if (!text) return '';
+    if (!text) return ''
 
-   
     // const taskPattern = /Your task is to [^\.]+\./gi;
     // const taskMatches = text.match(taskPattern) || [];
-    
+
     // if (taskMatches.length > 1) {
     //   console.log(`⚠️ Detected ${taskMatches.length} task descriptions, keeping only one`);
     //   let cleanedText = text;
-      
 
     //   for (let i = 1; i < taskMatches.length; i++) {
     //     cleanedText = cleanedText.replace(taskMatches[i], '');
     //   }
-      
+
     //   return cleanedText.replace(/\n\s*\n\s*\n/g, '\n\n').trim();
     // }
-    
-    return text;
+
+    return text
   }
 
   /**
@@ -164,7 +184,6 @@ class AIAgentService {
    */
   async generateNextAction(environmentId, currentObservation) {
     console.log(`🤖 Generating next action for environment ${environmentId}`)
-    
 
     if (this.activeGenerations.has(environmentId)) {
       console.log(`⚠️ Generation already in progress for environment ${environmentId}, skipping`)
@@ -173,30 +192,32 @@ class AIAgentService {
         done: false,
         shouldStop: false,
         reason: 'Generation already in progress',
-        source: 'duplicate_prevention'
+        source: 'duplicate_prevention',
       }
     }
-    
 
     this.activeGenerations.set(environmentId, Date.now())
-    
+
     try {
       // Ensure currentObservation is a string
-      const observationStr = typeof currentObservation === 'string' 
-        ? currentObservation 
-        : JSON.stringify(currentObservation || {})
-      
+      const observationStr =
+        typeof currentObservation === 'string'
+          ? currentObservation
+          : JSON.stringify(currentObservation || {})
+
       console.log(`📝 Current observation:`, observationStr?.substring(0, 200) + '...')
-      
+
       let conversation = this.conversations.get(environmentId)
       let envState = this.environmentStates.get(environmentId)
-      let envType = this.environmentTypes.get(environmentId) 
-      
+      let envType = this.environmentTypes.get(environmentId)
+
       if (!conversation || !envState) {
-        console.warn(`⚠️ No conversation initialized for environment ${environmentId}, initializing now`)
+        console.warn(
+          `⚠️ No conversation initialized for environment ${environmentId}, initializing now`,
+        )
         // Get the environment type from EnvViewer component context if possible
-        const defaultEnvType = window?.currentEnvironmentType || 'sciworld'; // Default to sciworld if we can't determine type
-        console.log(`🔍 Detected environment type for auto-initialization: ${defaultEnvType}`);
+        const defaultEnvType = window?.currentEnvironmentType || 'sciworld' // Default to sciworld if we can't determine type
+        console.log(`🔍 Detected environment type for auto-initialization: ${defaultEnvType}`)
         const result = this.initializeConversation(environmentId, defaultEnvType, observationStr)
         conversation = result.conversation
         envState = result.envState
@@ -211,7 +232,7 @@ class AIAgentService {
           action: null,
           done: true,
           shouldStop: true,
-          reason: envState.done ? 'Task completed' : 'Max rounds reached'
+          reason: envState.done ? 'Task completed' : 'Max rounds reached',
         }
       }
 
@@ -220,7 +241,13 @@ class AIAgentService {
         try {
           const success = await this.initialize()
           if (success && this.isAvailable) {
-            return await this.generateActionWithAI(environmentId, currentObservation, conversation, envState, envType)
+            return await this.generateActionWithAI(
+              environmentId,
+              currentObservation,
+              conversation,
+              envState,
+              envType,
+            )
           } else {
             console.log('🔄 AI service unavailable, switching to fallback mode')
             envState.fallbackMode = true
@@ -232,7 +259,13 @@ class AIAgentService {
       }
 
       // Use fallback logic
-      return this.generateFallbackAction(environmentId, currentObservation, conversation, envState, envType)
+      return this.generateFallbackAction(
+        environmentId,
+        currentObservation,
+        conversation,
+        envState,
+        envType,
+      )
     } finally {
       this.activeGenerations.delete(environmentId)
     }
@@ -246,19 +279,19 @@ class AIAgentService {
       // Add current observation to conversation if it's not the first round
       if (envState.rounds > 0) {
         conversation.push({
-          from: "human",
+          from: 'human',
           loss: null,
-          value: currentObservation
+          value: currentObservation,
         })
       }
 
       console.log(`🗣️ Sending conversation to AI API (${conversation.length} messages)`)
-      
+
       // Generate action using conversation
       const generatedText = await this.generateFromConversation(conversation)
       console.log(`🎯 Raw AI response:`, generatedText?.substring(0, 200) + '...')
-      
-      // Extract action with improved logic 
+
+      // Extract action with improved logic
       let extractedAction
       console.log(`🔍 Environment type: ${envType}`)
       if (envType === 'webarena' || envType === 'searchqa' || envType === 'sciworld') {
@@ -267,24 +300,26 @@ class AIAgentService {
       } else {
         extractedAction = this.extractActionImproved(generatedText)
         console.log(`⚡ Extracted action:`, extractedAction)
-        
+
         if (!extractedAction || extractedAction.trim().length === 0) {
           console.warn(`⚠️ No valid action extracted from AI response`)
           throw new Error(`No valid action extracted from AI response`)
         }
       }
-      
+
       // Add generated action to conversation
       conversation.push({
-        from: "gpt",
+        from: 'gpt',
         loss: true,
-        value: generatedText
+        value: generatedText,
       })
 
       // Update round count
       envState.rounds += 1
 
-      console.log(`✅ Generated AI action for env ${environmentId}, round ${envState.rounds}: "${extractedAction}"`)
+      console.log(
+        `✅ Generated AI action for env ${environmentId}, round ${envState.rounds}: "${extractedAction}"`,
+      )
 
       return {
         action: extractedAction,
@@ -292,9 +327,8 @@ class AIAgentService {
         shouldStop: false,
         round: envState.rounds,
         rawResponse: generatedText,
-        source: 'ai'
+        source: 'ai',
       }
-
     } catch (error) {
       console.error(`❌ AI action generation failed:`, error)
       // Don't switch to fallback immediately, let the caller decide
@@ -307,38 +341,42 @@ class AIAgentService {
    */
   generateFallbackAction(environmentId, currentObservation, conversation, envState, envType) {
     console.log(`🔄 Generating fallback action for env ${environmentId}, round ${envState.rounds}`)
-    
-    const fallbackAction = this.getFallbackActionImproved(currentObservation, envState.rounds, envType)
-    
+
+    const fallbackAction = this.getFallbackActionImproved(
+      currentObservation,
+      envState.rounds,
+      envType,
+    )
+
     console.log(`🔄 Using fallback action: "${fallbackAction}"`)
-    
+
     // Add fallback action to conversation
     conversation.push({
-      from: "human",
+      from: 'human',
       loss: null,
-      value: currentObservation
+      value: currentObservation,
     })
-    
+
     conversation.push({
-      from: "gpt", 
+      from: 'gpt',
       loss: true,
-      value: `Fallback action: ${fallbackAction}`
+      value: `Fallback action: ${fallbackAction}`,
     })
-    
+
     envState.rounds += 1
-    
+
     return {
       action: fallbackAction,
       done: false,
       shouldStop: false,
       round: envState.rounds,
       isFallback: true,
-      source: 'fallback'
+      source: 'fallback',
     }
   }
 
   /**
-   * 
+   *
    */
   extractActionImproved(text) {
     if (!text || typeof text !== 'string') {
@@ -350,57 +388,58 @@ class AIAgentService {
 
     // Remove potential EOS tokens
     let cleanText = text.trim()
-    if (cleanText.endsWith("</s>")) {
+    if (cleanText.endsWith('</s>')) {
       cleanText = cleanText.slice(0, -4).trim()
     }
 
-
     const patterns = [
-
       {
         regex: /Action:\s*([^\n\r]+)/i,
-        name: "Action: format"
+        name: 'Action: format',
       },
 
       {
         regex: /```([^`\n\r]+)```/,
-        name: "Code block format"
+        name: 'Code block format',
       },
 
       {
         regex: /"([^"\n\r]+)"/,
-        name: "Quoted format"
+        name: 'Quoted format',
       },
 
       {
-        regex: /^(get|craft|inventory|look|move|turn|pickup|open|go|search|click|type|examine|focus|wait|task)[^\n\r]*/im,
-        name: "Command-like format"
+        regex:
+          /^(get|craft|inventory|look|move|turn|pickup|open|go|search|click|type|examine|focus|wait|task)[^\n\r]*/im,
+        name: 'Command-like format',
       },
 
       {
-        regex: /(?:^|\n)\s*((?:get|craft|inventory|look|move|turn|pickup|open|go|search|click|type|examine|focus|wait|task)[^\n\r]*)/im,
-        name: "Multi-line command format"
+        regex:
+          /(?:^|\n)\s*((?:get|craft|inventory|look|move|turn|pickup|open|go|search|click|type|examine|focus|wait|task)[^\n\r]*)/im,
+        name: 'Multi-line command format',
       },
 
       {
         regex: /^([^\n\r]+)/,
-        name: "First line fallback"
-      }
+        name: 'First line fallback',
+      },
     ]
 
     for (const pattern of patterns) {
       const match = cleanText.match(pattern.regex)
       if (match && match[1]) {
         let action = match[1].trim()
-        
 
         action = action
-          .replace(/^(Command:|Next:|I suggest:|Try:|You should:|I will|Let me|The action is:)\s*/i, '')
+          .replace(
+            /^(Command:|Next:|I suggest:|Try:|You should:|I will|Let me|The action is:)\s*/i,
+            '',
+          )
           .replace(/^["'`]/, '')
           .replace(/["'`]$/, '')
           .replace(/\.$/, '')
           .trim()
-
 
         if (this.isValidAction(action)) {
           console.log(`✅ Action extracted using ${pattern.name}: "${action}"`)
@@ -420,36 +459,35 @@ class AIAgentService {
    */
   isValidAction(action) {
     if (!action || typeof action !== 'string') return false
-    
+
     const trimmed = action.trim()
     if (trimmed.length < 2) return false
     if (trimmed.length > 200) return false
-    
 
     const invalidPatterns = [
       /^(thought|thinking|i think|let me think)/i,
       /^(the|this|that|it|there)/i,
       /^(based on|according to|given)/i,
-      /\?\s*$/,  
+      /\?\s*$/,
     ]
-    
+
     for (const pattern of invalidPatterns) {
       if (pattern.test(trimmed)) {
         return false
       }
     }
-    
+
     return true
   }
 
   /**
-   * 
+   *
    */
   getFallbackActionImproved(observation, rounds, envType) {
     const obsLower = observation ? observation.toLowerCase() : ''
-    
+
     console.log(`🔄 Generating fallback action for round ${rounds} in environment type: ${envType}`)
-    
+
     // TextCraft specific fallbacks based on observation content
     if (envType === 'textcraft') {
       if (obsLower.includes('craft') || obsLower.includes('minecraft')) {
@@ -459,22 +497,30 @@ class AIAgentService {
           if (goalMatch) {
             const goal = goalMatch[1].trim()
             if (goal.includes('beacon')) {
-              const beaconActions = ['get 1 nether star', 'get 5 glass', 'get 3 obsidian', 'craft 1 beacon using 1 nether star, 5 glass, 3 obsidian']
+              const beaconActions = [
+                'get 1 nether star',
+                'get 5 glass',
+                'get 3 obsidian',
+                'craft 1 beacon using 1 nether star, 5 glass, 3 obsidian',
+              ]
               return beaconActions[rounds % beaconActions.length]
             }
             if (goal.includes('planks')) {
-              const planksActions = ['get 1 acacia logs', 'craft 4 acacia planks using 1 acacia logs']
+              const planksActions = [
+                'get 1 acacia logs',
+                'craft 4 acacia planks using 1 acacia logs',
+              ]
               return planksActions[rounds % planksActions.length]
             }
           }
         }
-        
+
         // Generic TextCraft actions
         const textcraftActions = ['inventory', 'get 1 wood', 'get 1 stone', 'look around']
         return textcraftActions[rounds % textcraftActions.length]
       }
     }
-    
+
     // BabyAI specific fallbacks
     if (envType === 'babyai') {
       if (obsLower.includes('door') && obsLower.includes('closed')) {
@@ -487,23 +533,17 @@ class AIAgentService {
         return 'go to ball'
       }
     }
-    
+
     // SciWorld specific fallbacks
     if (envType === 'sciworld') {
       if (obsLower.includes('task')) {
         return 'task'
       }
     }
-    
+
     // Generic fallbacks based on round number
-    const genericActions = [
-      'inventory',
-      'look around', 
-      'examine room',
-      'wait1',
-      'move forward'
-    ]
-    
+    const genericActions = ['inventory', 'look around', 'examine room', 'wait1', 'move forward']
+
     return genericActions[rounds % genericActions.length]
   }
 
@@ -511,52 +551,77 @@ class AIAgentService {
    * Generate action from conversation using AI API
    */
   async generateFromConversation(conversation) {
-    const messages = conversation.map(msg => {
-      if (msg.from === "system") {
-        return { role: "system", content: msg.value }
-      } else if (msg.from === "human") {
-        return { role: "user", content: msg.value }
-      } else if (msg.from === "gpt") {
-        return { role: "assistant", content: msg.value }
+    const messages = conversation.map((msg) => {
+      if (msg.from === 'system') {
+        return { role: 'system', content: msg.value }
+      } else if (msg.from === 'human') {
+        return { role: 'user', content: msg.value }
+      } else if (msg.from === 'gpt') {
+        return { role: 'assistant', content: msg.value }
       }
-      return { role: "user", content: msg.value }
+      return { role: 'user', content: msg.value }
     })
-    
 
     console.log('🤖 AI Agent API request:', {
       model: this.model,
-      messages: messages
+      messages: messages,
     })
-    
+
     try {
+      const requestBody = {
+        model: this.model,
+        messages: messages,
+        max_tokens: 1024,
+        temperature: 0.6,
+      }
+
+      console.log('📤 Sending request to AI API:', {
+        url: `${this.baseUrl}/v1/chat/completions`,
+        model: this.model,
+        messageCount: messages.length,
+        hasApiKey: !!this.apiKey,
+      })
+
       const response = await fetch(`${this.baseUrl}/v1/chat/completions`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          'Authorization': `Bearer ${this.apiKey}`
+          Authorization: `Bearer ${this.apiKey}`,
         },
-        body: JSON.stringify({
-          model: this.model,
-          messages: messages,
-          max_tokens: 1024,
-          temperature: 0.6,
-          chat_template_kwargs: {"enable_thinking": false}
-        })
+        body: JSON.stringify(requestBody),
       })
 
+      console.log('📥 AI API response status:', response.status, response.statusText)
+
       if (!response.ok) {
-        throw new Error(`AI API request failed: ${response.status} ${response.statusText}`)
+        const errorText = await response.text()
+        console.error('❌ AI API error response:', errorText)
+        throw new Error(
+          `AI API request failed: ${response.status} ${response.statusText} - ${errorText}`,
+        )
       }
 
       const data = await response.json()
-      
+      console.log('📊 AI API response data:', {
+        hasChoices: !!data.choices,
+        choicesLength: data.choices?.length,
+        hasError: !!data.error,
+        error: data.error,
+      })
+
+      if (data.error) {
+        throw new Error(
+          `AI API returned error: ${data.error.message || JSON.stringify(data.error)}`,
+        )
+      }
+
       if (!data.choices || !data.choices[0] || !data.choices[0].message) {
-        throw new Error('Invalid response from AI API')
+        throw new Error('Invalid response from AI API: missing choices or message')
       }
 
       const generatedText = data.choices[0].message.content.trim()
       console.log('🎯 AI API response received:', generatedText.substring(0, 100) + '...')
-      
+
       return generatedText
     } catch (error) {
       console.error('❌ Error in generateFromConversation:', error)
@@ -569,7 +634,7 @@ class AIAgentService {
    */
   updateEnvironmentState(environmentId, stepResponse, reward = 0, done = false) {
     const envState = this.environmentStates.get(environmentId)
-    
+
     if (!envState) {
       console.warn(`⚠️ No state found for environment ${environmentId}`)
       return
@@ -578,7 +643,9 @@ class AIAgentService {
     envState.reward += reward
     envState.done = done
 
-    console.log(`📊 Updated env ${environmentId}: rounds=${envState.rounds}, reward=${envState.reward}, done=${done}`)
+    console.log(
+      `📊 Updated env ${environmentId}: rounds=${envState.rounds}, reward=${envState.reward}, done=${done}`,
+    )
   }
 
   /**
@@ -594,7 +661,7 @@ class AIAgentService {
   getSystemPrompt(envType) {
     switch (envType) {
       case 'textcraft':
-        return 'You are given few useful crafting recipes to craft items in Minecraft. Crafting commands are of the format "craft [target object] using [input ingredients]".\nEvery round I will give you an observation, you have to respond an action based on the state and instruction. You can "get" an object (ingredients) from the inventory or the environment, look-up the game inventory by "inventory", or "craft" (target) using any of the crafting commands.\nYour output must strictly follow this format:"Thought:\nyour thoughts.\n\nAction:\nyour next action"\n\nReminder: \n1. Always specify the quantity when using "get" and "craft" commands. - Example of get: get 1 lapis lazuli - Example1 of craft: craft 1 blue dye using 1 lapis lazuli - Example2 of craft: craft 1 golden carrot using 8 gold nugget, 1 carrot\n2. When using "get" command, do not specify whether the item comes from the inventory or the environment.\n3. You can use ONLY crafting commands provided, do not use your own crafting commands. However, if the crafting command uses a generic ingredient like "planks", you can use special types of the same ingredient e.g. "dark oak planks" in the command instead.\n\n';
+        return 'You are given few useful crafting recipes to craft items in Minecraft. Crafting commands are of the format "craft [target object] using [input ingredients]".\nEvery round I will give you an observation, you have to respond an action based on the state and instruction. You can "get" an object (ingredients) from the inventory or the environment, look-up the game inventory by "inventory", or "craft" (target) using any of the crafting commands.\nYour output must strictly follow this format:"Thought:\nyour thoughts.\n\nAction:\nyour next action"\n\nReminder: \n1. Always specify the quantity when using "get" and "craft" commands. - Example of get: get 1 lapis lazuli - Example1 of craft: craft 1 blue dye using 1 lapis lazuli - Example2 of craft: craft 1 golden carrot using 8 gold nugget, 1 carrot\n2. When using "get" command, do not specify whether the item comes from the inventory or the environment.\n3. You can use ONLY crafting commands provided, do not use your own crafting commands. However, if the crafting command uses a generic ingredient like "planks", you can use special types of the same ingredient e.g. "dark oak planks" in the command instead.\n\n'
 
       case 'babyai':
         return 'You are an exploration master that wants to finish every goal you are given. Every round I will give you an observation, and you have to respond an action and your thought based on the observation to finish the given task. You are placed in a room and you need to accomplish the given goal with actions.\n\nYou can use the following actions: \n\n- turn right \n\n- turn left \n\n- move forward \n\n- go to <obj> <id> \n\n- pick up <obj> <id> \n\n- go through <door> <id>: <door> must be an open door. \n\n- toggle and go through <door> <id>: <door> can be a closed door or a locked door. If you want to open a locked door, you need to carry a key that is of the same color as the locked door. \n\n- toggle: there is a closed or locked door right in front of you and you can toggle it.\nYour response should use the following format:\nThought:\n<Your Thought>\n\nAction:\n<Your Action>'
@@ -644,9 +711,9 @@ To be successful, it is very important to follow the following rules:
 4. For ALL actions that take parameters, you MUST enclose each parameter in square brackets [].
 5. Generate the action in the correct format. Start with a "Let's think step-by-step...In summary, the next action I will perform is" phrase, followed by action inside triple backticks (\`\`\`).
    For example, "Let's think step-by-step. This page has a search box whose ID is [164]. According to the nominatim rule of openstreetmap, I can search for the restaurants near a location by 'restaurants near'. I can submit my typing by pressing the Enter afterwards. In summary, the next action I will perform is \`\`\`type [164] [restaurants near CMU] [1]\`\`\`".
-6. Issue stop action when you think you have achieved the objective. Don't generate anything after stop.`;
+6. Issue stop action when you think you have achieved the objective. Don't generate anything after stop.`
       case 'searchqa':
-        return `You must always reason inside <think>...</think> first; if you lack knowledge, issue a <search>...</search> and then stop; do not generate <information> or <answer> yet; wait for external input between <information>...</information> before continuing; resume only when new <information> is given; do not skip steps or anticipate answers early.`;
+        return `You must always reason inside <think>...</think> first; if you lack knowledge, issue a <search>...</search> and then stop; do not generate <information> or <answer> yet; wait for external input between <information>...</information> before continuing; resume only when new <information> is given; do not skip steps or anticipate answers early.`
       default:
         return 'You are an AI agent. Analyze the current situation and suggest the next best action. Your output must strictly follow this format:"Thought:\nyour thoughts.\n\nAction:\nyour next action"'
     }
@@ -660,16 +727,16 @@ To be successful, it is very important to follow the following rules:
     try {
       const controller = new AbortController()
       const timeoutId = setTimeout(() => controller.abort(), 5000) // 5 second timeout
-      
+
       const response = await fetch(`${this.baseUrl}/v1/models`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
         },
-        signal: controller.signal
+        signal: controller.signal,
       })
-      
+
       clearTimeout(timeoutId)
       const isAvailable = response.ok
       console.log('✅ AI service availability:', isAvailable)
@@ -688,14 +755,14 @@ To be successful, it is very important to follow the following rules:
     try {
       const controller = new AbortController()
       const timeoutId = setTimeout(() => controller.abort(), 10000) // 10 second timeout
-      
+
       const response = await fetch(`${this.baseUrl}/v1/models`, {
         method: 'GET',
         headers: {
-          'Authorization': `Bearer ${this.apiKey}`,
-          'Content-Type': 'application/json'
+          Authorization: `Bearer ${this.apiKey}`,
+          'Content-Type': 'application/json',
         },
-        signal: controller.signal
+        signal: controller.signal,
       })
 
       clearTimeout(timeoutId)
@@ -715,8 +782,8 @@ To be successful, it is very important to follow the following rules:
   clearConversation(environmentId) {
     this.conversations.delete(environmentId)
     this.environmentStates.delete(environmentId)
-    this.environmentTypes.delete(environmentId) 
-    this.activeGenerations.delete(environmentId) 
+    this.environmentTypes.delete(environmentId)
+    this.activeGenerations.delete(environmentId)
     console.log(`🧹 Cleared conversation for environment ${environmentId}`)
   }
 
@@ -732,7 +799,7 @@ To be successful, it is very important to follow the following rules:
       activeConversations: this.conversations.size,
       activeGenerations: this.activeGenerations.size,
       environmentTypes: Array.from(this.environmentTypes.entries()),
-      lastAvailabilityCheck: this.lastAvailabilityCheck
+      lastAvailabilityCheck: this.lastAvailabilityCheck,
     }
   }
 }

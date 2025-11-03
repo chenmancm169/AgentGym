@@ -124,7 +124,7 @@ export default {
         if (data.result.data.task_description) {
           resetMessage = data.result.data.task_description
         }
-        else if (data.result.data.observation.raw) {
+        else if (data.result.data.observation && typeof data.result.data.observation === 'object' && data.result.data.observation.raw) {
           resetMessage = data.result.data.observation.raw
         }
         else if (data.result.data.observation) {
